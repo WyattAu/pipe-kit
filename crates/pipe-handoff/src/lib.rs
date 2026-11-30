@@ -165,6 +165,12 @@ impl<T, const CAP: usize, P: Policy<T, CAP>> Producer<T, CAP, P> {
     pub fn is_empty(&self) -> bool {
         self.ring.is_empty()
     }
+
+    /// The producer's policy (telemetry wiring and instance tests).
+    #[must_use]
+    pub fn policy(&self) -> &P {
+        &self.policy
+    }
 }
 
 /// The consumer half of a [`Handoff`]: pops values oldest-first.
