@@ -1,0 +1,25 @@
+[package]
+name = "pipe-handoff"
+description = "Bounded producer/consumer handoff pairs over ds-ring's SpscRing: stage-composition contracts, drop-oldest and block semantics, no per-message allocation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+ds-ring.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+iai-callgrind.workspace = true
+
+[lints]
+workspace = true
+
+[package.metadata.layers]
+tier = "L1" # one estate dep: ds-ring (the lock-free ring leaf below)
+
+[package.metadata.notes]
+hot-path = "no panics, no allocation after construction, no syscalls"
+purpose = "roadmap Part 6 P-2: the pipeline handoff basis stages inherit (ADR-0025)"
