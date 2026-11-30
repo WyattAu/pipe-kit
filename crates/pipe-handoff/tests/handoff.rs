@@ -158,7 +158,7 @@ fn counting_policy_sees_every_eviction() {
 }
 
 /// The `Default` impl is `new()`; the oracle's zero-capacity refusal,
-/// `offer_yield` on a full queue, and the len/is_empty snapshot pair
+/// `offer_yield` on a full queue, and the `len`/`is_empty` snapshot pair
 /// are all pinned here so the spec-form surface is fully exercised.
 #[test]
 fn oracle_edges_and_handoff_default() {
