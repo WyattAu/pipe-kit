@@ -13,6 +13,9 @@ authors = ["Wyatt Au <wyatt_au@protonmail.com>"]
 [workspace.lints.rust]
 missing_docs = "deny"
 unsafe_code = "forbid"
+# loom swaps the sync primitives under RUSTFLAGS="--cfg loom" (loom tests);
+# registering the cfg keeps the unexpected_cfgs lint silent in plain runs
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
@@ -24,5 +27,6 @@ indexing_slicing = "deny"
 
 [workspace.dependencies]
 ds-ring = "=0.2.0"
+loom = { version = "0.7", features = ["futures"] }
 proptest = "1.4"
 iai-callgrind = "0.14"

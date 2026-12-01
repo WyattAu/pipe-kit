@@ -1,0 +1,35 @@
+[package]
+name = "pipe-async"
+description = "Runtime-portable async bounded channel over ds-ring: raw waker plumbing, no executor dependency, loom-modeled"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+ds-ring.workspace = true
+# waker slots use a Mutex (std in production, loom's modeled mutex under
+# `--cfg loom`); the cfg swap lives in src/waker.rs
+loom = { workspace = true, optional = true }
+
+[features]
+loom = ["dep:loom"]
+
+[dev-dependencies]
+proptest.workspace = true
+iai-callgrind.workspace = true
+
+[[test]]
+name = "loom_channel"
+required-features = ["loom"]
+
+[lints]
+workspace = true
+
+[package.metadata.layers]
+tier = "L1" # one estate dep: ds-ring (the lock-free ring leaf below)
+
+[package.metadata.notes]
+hot-path = "no panics, no allocation after construction, poll never blocks the thread"
+purpose = "roadmap Part 6 P-4: the runtime-portable async half of the pipeline basis (ADR-0025)"
