@@ -97,7 +97,7 @@ version = "1.0.7"
 criteria = "safe-to-run"
 
 [[exemptions.generator]]
-version = "0.8.12"
+version = "0.8.11"
 criteria = "safe-to-deploy"
 
 [[exemptions.getrandom]]
@@ -357,7 +357,7 @@ version = "0.100.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.windows-result]]
-version = "0.100.0"
+version = "0.4.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.windows-strings]]
