@@ -23,6 +23,9 @@
 
 pub mod waker;
 
+#[cfg(kani)]
+mod verify;
+
 use core::future::Future;
 use core::pin::Pin;
 use core::sync::atomic::{AtomicBool, Ordering};
