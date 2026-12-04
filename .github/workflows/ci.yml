@@ -47,4 +47,8 @@ jobs:
         with:
           kani-version: "0.67.0"
           command: "cargo-kani"
-          args: "--workspace --all-features"
+          # Mirrors crates/*/REQUIREMENTS.md local evidence (kani 0.67.0):
+          # --ignore-global-asm suppresses the `generator` dep's global asm,
+          # which the kani compiler rejects. No --all-features: local runs
+          # used default features.
+          args: "--workspace -Z unstable-options --ignore-global-asm"
