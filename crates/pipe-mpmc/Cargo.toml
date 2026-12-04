@@ -1,0 +1,25 @@
+[package]
+name = "pipe-mpmc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Arc-based multi-producer single-consumer bounded channel with drop-oldest backpressure: Send/Sync across threads, deterministic drop accounting"
+tier = "L2"
+
+[dependencies]
+ds-ring.workspace = true
+pipe-async = { path = "../pipe-async" }
+
+[dev-dependencies]
+loom.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# Model the waker/mutex interleavings under RUSTFLAGS="--cfg loom"
+loom = ["pipe-async/loom"]
