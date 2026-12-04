@@ -14,8 +14,9 @@ authors = ["Wyatt Au <wyatt_au@protonmail.com>"]
 missing_docs = "deny"
 unsafe_code = "forbid"
 # loom swaps the sync primitives under RUSTFLAGS="--cfg loom" (loom tests);
-# registering the cfg keeps the unexpected_cfgs lint silent in plain runs
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }
+# kani swaps in proof harnesses under --cfg kani (src/verify.rs); registering
+# the cfgs keeps the unexpected_cfgs lint silent in plain runs
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)', 'cfg(kani)'] }
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }

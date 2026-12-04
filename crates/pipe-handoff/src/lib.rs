@@ -30,6 +30,9 @@ extern crate alloc;
 
 pub mod oracle;
 
+#[cfg(kani)]
+mod verify;
+
 use alloc::rc::Rc;
 use ds_ring::SpscRing;
 
