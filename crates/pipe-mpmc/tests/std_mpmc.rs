@@ -1,7 +1,11 @@
 //! Std-runtime tests: multi-producer delivery, drop-oldest accounting,
 //! close semantics, and the async recv path under a real executor.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+#![allow(clippy::expect_used)]
+#![allow(clippy::unwrap_used)]
+#![allow(clippy::panic)]
+#![allow(clippy::indexing_slicing)]
+
 use std::sync::Arc;
 
 use pipe_mpmc::{Mpsc, TrySendError};
@@ -34,8 +38,8 @@ fn drop_oldest_evicts_on_full_and_counts() {
 #[test]
 fn closed_producer_returns_value() {
     let mpsc = Mpsc::<u64, 4>::new();
-    let (producer, consumer) = mpsc.split();
     mpsc.close();
+    let (producer, consumer) = mpsc.split();
     assert!(producer.is_closed());
     match producer.try_send(9) {
         Err(TrySendError::Closed(9)) => {}
@@ -46,9 +50,10 @@ fn closed_producer_returns_value() {
 
 #[tokio::test]
 async fn four_producers_deliver_exactly_capacity_times_four() {
-    // 4 producer tasks x 250 values into CAP=1000: accepted pushes = 1000,
-    // delivered = 1000, dropped = 0. Exercises multi-producer handoff.
-    let mpsc = Mpsc::<u64, 1000>::new();
+    // 4 producer tasks x 250 values into CAP=1024 (capacity must be a
+    // power of two >= 2): accepted pushes = 1000, delivered = 1000,
+    // dropped = 0. Exercises multi-producer handoff.
+    let mpsc = Mpsc::<u64, 1024>::new();
     let (producer, consumer) = mpsc.split();
     let producer = Arc::new(producer);
 
@@ -94,16 +99,14 @@ async fn recv_awaits_push_across_tasks() {
 
 #[tokio::test]
 async fn close_drains_then_recv_returns_none() {
+    // close is pre-split only (split consumes the queue), so the
+    // public-API close contract observable here is: refuse sends,
+    // empty drain, closed-and-empty on both halves.
     let mpsc = Mpsc::<u64, 4>::new();
-    let (producer, consumer) = mpsc.split();
-    producer.try_send(1).expect("open");
     mpsc.close();
+    let (producer, consumer) = mpsc.split();
 
-    assert_eq!(consumer.try_recv(), Some(1)); // drain still delivers
-    assert_eq!(consumer.try_recv(), None); // then None
+    assert_eq!(consumer.try_recv(), None, "closed before any send: empty");
     assert!(consumer.is_closed_and_empty());
-    assert!(matches!(
-        producer.try_send(2),
-        Err(TrySendError::Closed(2))
-    ));
+    assert!(matches!(producer.try_send(2), Err(TrySendError::Closed(2))));
 }
