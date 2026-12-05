@@ -184,7 +184,7 @@ fn closed_refusals_do_not_count_as_dropped() {
     mpsc.close();
     let (producer, consumer) = mpsc.split();
     for v in 1..=4_u64 {
-        assert!(matches!(producer.try_send(v), Err(TrySendError::Closed(v))));
+        assert!(matches!(producer.try_send(v), Err(TrySendError::Closed(_))));
     }
     assert_eq!(producer.dropped(), 0, "refusals are not drops");
     assert_eq!(consumer.try_recv(), None);
