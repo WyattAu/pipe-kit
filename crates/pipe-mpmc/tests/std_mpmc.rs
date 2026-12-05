@@ -265,3 +265,23 @@ async fn four_producers_deliver_exactly_capacity_times_four_async() {
         assert_eq!(consumer.try_recv(), Some(i), "FIFO under concurrency");
     }
 }
+
+#[test]
+fn default_matches_new() {
+    let mpsc = Mpsc::<u64, 4>::default();
+    assert!(mpsc.is_empty());
+    assert_eq!(mpsc.len(), 0);
+    assert!(!mpsc.is_closed());
+    assert_eq!(mpsc.dropped(), 0);
+}
+
+#[test]
+fn pre_split_accessors_track_state() {
+    // The queue-level accessors are only callable pre-split (split
+    // consumes the queue): they must reflect open-queue state exactly.
+    let mpsc = Mpsc::<u64, 4>::new();
+    assert!(!mpsc.is_closed());
+    assert!(mpsc.is_empty());
+    assert_eq!(mpsc.len(), 0);
+    assert_eq!(mpsc.dropped(), 0);
+}
