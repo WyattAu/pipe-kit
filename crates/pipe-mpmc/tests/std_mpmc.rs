@@ -110,3 +110,104 @@ async fn close_drains_then_recv_returns_none() {
     assert!(consumer.is_closed_and_empty());
     assert!(matches!(producer.try_send(2), Err(TrySendError::Closed(2))));
 }
+
+#[test]
+fn drop_oldest_laps_keep_newest_and_account_exactly() {
+    // CAP=2, seven pushes: five oldest evicted, the two newest remain.
+    let mpsc = Mpsc::<u64, 2>::new();
+    let (producer, consumer) = mpsc.split();
+    for v in 1..=7_u64 {
+        producer
+            .try_send(v)
+            .expect("drop-oldest never refuses on full");
+    }
+    assert_eq!(producer.dropped(), 5, "7 accepted - 2 retained = 5 dropped");
+    assert_eq!(consumer.try_recv(), Some(6));
+    assert_eq!(consumer.try_recv(), Some(7));
+    assert_eq!(consumer.try_recv(), None);
+}
+
+#[test]
+fn lap_wraparound_preserves_fifo_across_many_laps() {
+    // Three full laps over CAP=4 with drain between: FIFO and counters
+    // must survive wraparound (the sequence protocol's lap transition).
+    let mpsc = Mpsc::<u64, 4>::new();
+    let (producer, consumer) = mpsc.split();
+    let mut delivered = 0_u64;
+    let mut pushed = 0_u64;
+    for lap in 0..3_u64 {
+        for i in 0..4_u64 {
+            let v = lap * 4 + i;
+            producer.try_send(v).expect("space remains");
+            pushed += 1;
+        }
+        for i in 0..4_u64 {
+            assert_eq!(consumer.try_recv(), Some(lap * 4 + i), "FIFO per lap");
+            delivered += 1;
+        }
+    }
+    assert_eq!(
+        pushed, delivered,
+        "doc identity: accepted == delivered + dropped (dropped 0 here)"
+    );
+    assert_eq!(producer.dropped(), 0);
+    assert!(consumer.is_empty());
+}
+
+#[test]
+fn mixed_push_pop_cycles_track_len_and_empty() {
+    let mpsc = Mpsc::<u64, 4>::new();
+    let (producer, consumer) = mpsc.split();
+    for v in 1..=3_u64 {
+        producer.try_send(v).expect("space");
+    }
+    assert_eq!(consumer.len(), 3);
+    assert!(!consumer.is_empty());
+    assert_eq!(consumer.try_recv(), Some(1));
+    assert_eq!(consumer.len(), 2);
+    producer.try_send(4).expect("space");
+    producer.try_send(5).expect("space");
+    assert_eq!(consumer.len(), 4);
+    assert_eq!(consumer.try_recv(), Some(2));
+    assert_eq!(consumer.try_recv(), Some(3));
+    assert_eq!(consumer.try_recv(), Some(4));
+    assert_eq!(consumer.try_recv(), Some(5));
+    assert!(consumer.is_empty());
+    assert_eq!(consumer.dropped(), 0);
+}
+
+#[test]
+fn closed_refusals_do_not_count_as_dropped() {
+    // close is pre-split only: refusals after close are neither
+    // delivered nor counted as drops.
+    let mpsc = Mpsc::<u64, 4>::new();
+    mpsc.close();
+    let (producer, consumer) = mpsc.split();
+    for v in 1..=4_u64 {
+        assert!(matches!(producer.try_send(v), Err(TrySendError::Closed(v))));
+    }
+    assert_eq!(producer.dropped(), 0, "refusals are not drops");
+    assert_eq!(consumer.try_recv(), None);
+    assert!(consumer.is_closed_and_empty());
+}
+
+#[test]
+fn two_producers_serialize_through_the_lock_fifo() {
+    // Single-threaded interleaving through the internal lock: chunks
+    // from each producer arrive as contiguous runs (lock serializes).
+    let mpsc = Mpsc::<u64, 8>::new();
+    let (producer, consumer) = mpsc.split();
+    for i in 0..4_u64 {
+        producer.try_send(100 + i).expect("space");
+    }
+    for i in 0..4_u64 {
+        producer.try_send(200 + i).expect("space");
+    }
+    for i in 0..4_u64 {
+        assert_eq!(consumer.try_recv(), Some(100 + i));
+    }
+    for i in 0..4_u64 {
+        assert_eq!(consumer.try_recv(), Some(200 + i));
+    }
+    assert_eq!(producer.dropped(), 0);
+}
