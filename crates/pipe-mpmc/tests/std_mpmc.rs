@@ -211,3 +211,57 @@ fn two_producers_serialize_through_the_lock_fifo() {
     }
     assert_eq!(producer.dropped(), 0);
 }
+
+#[tokio::test]
+async fn recv_parks_then_the_producer_wakes_it() {
+    // The consumer parks on an empty queue (registering its waker),
+    // the producer pushes from another task, the parked recv completes
+    // with the value. Exercises the waker slot + the poll fast paths.
+    let mpsc = Mpsc::<u64, 4>::new();
+    let (producer, consumer) = mpsc.split();
+
+    let send_task = tokio::spawn(async move {
+        tokio::task::yield_now().await; // let the consumer park first
+        producer.try_send(42).expect("open, space remains");
+    });
+
+    let got = consumer.recv().await;
+    assert_eq!(got, Some(42));
+    send_task.await.expect("sender task");
+    assert!(consumer.is_empty());
+}
+
+#[tokio::test]
+async fn recv_completes_immediately_when_a_value_is_already_buffered() {
+    let mpsc = Mpsc::<u64, 4>::new();
+    let (producer, consumer) = mpsc.split();
+    producer.try_send(7).expect("open, space remains");
+    assert_eq!(consumer.recv().await, Some(7));
+}
+
+#[tokio::test]
+async fn four_producers_deliver_exactly_capacity_times_four_async() {
+    // 4 producer tasks x 250 values into CAP=1024 (power of two >= 2):
+    // accepted = 1000, delivered = 1000, dropped = 0.
+    let mpsc = Mpsc::<u64, 1024>::new();
+    let (producer, consumer) = mpsc.split();
+
+    let mut handles = Vec::new();
+    for t in 0..4_u64 {
+        let p = producer.clone();
+        handles.push(tokio::spawn(async move {
+            for i in 0..250_u64 {
+                p.try_send(t * 250 + i).expect("CAP 1024 holds 1000");
+            }
+        }));
+    }
+    for h in handles {
+        h.await.expect("producer task");
+    }
+
+    assert_eq!(consumer.len(), 1000);
+    assert_eq!(producer.dropped(), 0);
+    for i in 0..1000_u64 {
+        assert_eq!(consumer.try_recv(), Some(i), "FIFO under concurrency");
+    }
+}
