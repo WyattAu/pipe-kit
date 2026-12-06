@@ -70,9 +70,8 @@ struct Shared<T, const CAP: usize> {
 impl<T, const CAP: usize> Shared<T, CAP> {
     fn push_drop_oldest(&mut self, value: T) {
         // Accept, or reclaim the rejected value to run the eviction policy.
-        let mut value = match self.ring.try_push(value) {
-            None => return, // accepted
-            Some(rejected) => rejected,
+        let Some(value) = self.ring.try_push(value) else {
+            return; // accepted
         };
         // Full: evict the oldest to make room, then retry once.
         if self.ring.try_pop().is_some() {
@@ -142,17 +141,13 @@ impl<T, const CAP: usize> Mpsc<T, CAP> {
     pub fn dropped(&self) -> u64 {
         self.inner
             .lock()
-            .map(|g| g.dropped.load(Ordering::Relaxed))
-            .unwrap_or(0)
+            .map_or(0, |g| g.dropped.load(Ordering::Relaxed))
     }
 
     /// Queue depth (values waiting for the consumer).
     #[must_use]
     pub fn len(&self) -> usize {
-        self.inner
-            .lock()
-            .map(|g| g.ring.len())
-            .unwrap_or(0)
+        self.inner.lock().map_or(0, |g| g.ring.len())
     }
 
     /// True when the queue holds no values.
@@ -174,8 +169,7 @@ impl<T, const CAP: usize> Mpsc<T, CAP> {
     pub fn is_closed(&self) -> bool {
         self.inner
             .lock()
-            .map(|g| g.closed.load(Ordering::Relaxed))
-            .unwrap_or(true)
+            .map_or(true, |g| g.closed.load(Ordering::Relaxed))
     }
 }
 
@@ -202,9 +196,8 @@ impl<T, const CAP: usize> Producer<T, CAP> {
     /// [`TrySendError::Closed`] once [`Mpsc::close`] ran; the value is
     /// returned.
     pub fn try_send(&self, value: T) -> Result<(), TrySendError<T>> {
-        let mut guard = match self.inner.lock() {
-            Ok(g) => g,
-            Err(_) => return Err(TrySendError::Closed(value)),
+        let Ok(mut guard) = self.inner.lock() else {
+            return Err(TrySendError::Closed(value));
         };
         if guard.closed.load(Ordering::Relaxed) {
             return Err(TrySendError::Closed(value));
@@ -219,8 +212,7 @@ impl<T, const CAP: usize> Producer<T, CAP> {
     pub fn is_closed(&self) -> bool {
         self.inner
             .lock()
-            .map(|g| g.closed.load(Ordering::Relaxed))
-            .unwrap_or(true)
+            .map_or(true, |g| g.closed.load(Ordering::Relaxed))
     }
 
     /// Total drop-oldest evictions so far (shared counter with
@@ -229,8 +221,7 @@ impl<T, const CAP: usize> Producer<T, CAP> {
     pub fn dropped(&self) -> u64 {
         self.inner
             .lock()
-            .map(|g| g.dropped.load(Ordering::Relaxed))
-            .unwrap_or(0)
+            .map_or(0, |g| g.dropped.load(Ordering::Relaxed))
     }
 }
 
@@ -258,6 +249,7 @@ impl<T, const CAP: usize> Consumer<T, CAP> {
     }
 
     /// Await the next value. Resolves `None` after close + drain.
+    #[must_use]
     pub fn recv(&self) -> Recv<T, CAP> {
         Recv {
             inner: Arc::clone(&self.inner),
@@ -267,7 +259,7 @@ impl<T, const CAP: usize> Consumer<T, CAP> {
     /// Queue depth (values waiting for this consumer).
     #[must_use]
     pub fn len(&self) -> usize {
-        self.inner.lock().map(|g| g.ring.len()).unwrap_or(0)
+        self.inner.lock().map_or(0, |g| g.ring.len())
     }
 
     /// True when the queue holds no values.
@@ -282,8 +274,7 @@ impl<T, const CAP: usize> Consumer<T, CAP> {
     pub fn dropped(&self) -> u64 {
         self.inner
             .lock()
-            .map(|g| g.dropped.load(Ordering::Relaxed))
-            .unwrap_or(0)
+            .map_or(0, |g| g.dropped.load(Ordering::Relaxed))
     }
 }
 
@@ -302,9 +293,8 @@ where
         self: std::pin::Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<Option<T>> {
-        let mut guard = match self.inner.lock() {
-            Ok(g) => g,
-            Err(_) => return std::task::Poll::Ready(None),
+        let Ok(guard) = self.inner.lock() else {
+            return std::task::Poll::Ready(None);
         };
         if let Some(v) = guard.ring.try_pop() {
             return std::task::Poll::Ready(Some(v));
