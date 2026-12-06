@@ -1,0 +1,15 @@
+# pipe-kit
+
+> . Part of the WyattAu estate: https://wyattsnotes.wyattau.com
+
+## Crates
+
+- [pipe-handoff](https://docs.rs/pipe-handoff): v?, 
+- [pipe-async](https://docs.rs/pipe-async): v?, 
+
+## Docs
+
+- [pipe-kit site](https://pipe-kit.wyattau.com/)
+- [Source](https://github.com/WyattAu/pipe-kit)
+- [Wyatt's Notes hub](https://wyattsnotes.wyattau.com/)
+- [Estate tools](https://tools.wyattau.com/)
