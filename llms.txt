@@ -1,11 +1,11 @@
 # pipe-kit
 
-> . Part of the WyattAu estate: https://wyattsnotes.wyattau.com
+> Bounded producer/consumer handoff pairs over ds-ring's SpscRing: stage-composition contracts, drop-oldest and block semantics, no per-message allocation. Part of the WyattAu estate: https://wyattsnotes.wyattau.com
 
 ## Crates
 
-- [pipe-handoff](https://docs.rs/pipe-handoff): v?, 
-- [pipe-async](https://docs.rs/pipe-async): v?, 
+- [pipe-handoff](https://docs.rs/pipe-handoff): v0.1.0, Bounded producer/consumer handoff pairs over ds-ring's SpscRing: stage-composition contracts, drop-oldest and block semantics, no per-message allocation
+- [pipe-async](https://docs.rs/pipe-async): v0.1.0, Runtime-portable async bounded channel over ds-ring: raw waker plumbing, no executor dependency, loom-modeled
 
 ## Docs
 
