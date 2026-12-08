@@ -13,3 +13,11 @@
 - [Source](https://github.com/WyattAu/pipe-kit)
 - [Wyatt's Notes hub](https://wyattsnotes.wyattau.com/)
 - [Estate tools](https://tools.wyattau.com/)
+
+## Related estate sites
+
+- [test-kit](https://test-kit.wyattau.com/): same estate area, Testing-rigor kit (roadmap Part 7 R-1): test-kit crate (busy_block_on executor p
+- [bench-kit](https://bench-kit.wyattau.com/): same estate area, Benchmarking-rigor kit (roadmap Part 7 R-2): bench-kit crate (deterministic fixt
+- [num-kit](https://num-kit.wyattau.com/): same estate area, Numerical computing kit: num-linalg (Gaussian elimination with partial pivoting,
+- [text-kit](https://text-kit.wyattau.com/): same estate area, Text processing kit: text-kit crate (char-boundary-safe truncate and grapheme/wo
+- [hash-kit](https://hash-kit.wyattau.com/): same estate area, Non-cryptographic hashing kit: hash-fast (streaming-correct FxHash, split-write 
