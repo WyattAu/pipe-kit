@@ -9,12 +9,17 @@ description = "Arc-based multi-producer single-consumer bounded channel with dro
 tier = "L2"
 
 [dependencies]
-ds-ring.workspace = true
+ds-mpmc.workspace = true
 pipe-async = { path = "../pipe-async" }
 
 [dev-dependencies]
+iai-callgrind.workspace = true
 loom.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+
+[[bench]]
+name = "iai"
+harness = false
 
 [lints]
 workspace = true

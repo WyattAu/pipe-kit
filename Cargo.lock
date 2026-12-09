@@ -151,6 +151,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "ds-mpmc"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "82d5d28605e8d3b3a6d1b5341c8faf224a36c83ad2bdbb922e7a5cdc7e28f7e9"
+
+[[package]]
 name = "ds-ring"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -383,7 +389,8 @@ dependencies = [
 name = "pipe-mpmc"
 version = "0.1.0"
 dependencies = [
- "ds-ring",
+ "ds-mpmc",
+ "iai-callgrind",
  "loom",
  "pipe-async",
  "tokio",

@@ -5,27 +5,57 @@
 //!
 //! # Contract
 //!
-//! - **Bounded**: capacity `CAP`; the oldest queued value is evicted when a
-//!   push arrives on a full channel (drop-oldest), and the eviction is
-//!   counted exactly in [`Mpsc::dropped`].
-//! - **Multi-producer**: [`Producer`] is `Clone + Send`; any thread or task
-//!   may push. Brief internal locking; no await is held across it.
+//! - **Bounded**: capacity `CAP` (a power of two, at least 2 — refused
+//!   at compile time by the backing queue); the oldest queued value is
+//!   evicted when a push arrives on a full channel (drop-oldest), and
+//!   the eviction is counted exactly in [`Mpsc::dropped`].
+//! - **Multi-producer**: [`Producer`] is `Clone + Send`; any thread or
+//!   task may push. Lock-free internals; no await is held across them.
 //! - **Single-consumer**: [`Consumer`] is `!Clone` — exactly one drain
 //!   side, matching a dedicated drain task.
 //! - **Close**: [`Mpsc::close`] wakes the consumer; `recv` returns `None`
 //!   once the channel drains, and pushes fail with [`TrySendError::Closed`].
 //!
+//! # Internals
+//!
+//! The channel wraps [`ds_mpmc::MpmcQueue`] — the estate's single
+//! lock-free MPMC (Vyukov sequence protocol, loom-modelled in ds-kit's
+//! `ds-mpmc`), the consolidation target of audit 2026-12-09. ds-mpmc
+//! publishes each payload with a `Release` slot store and consumes it
+//! with an `Acquire` load: the per-value happens-before edge a channel
+//! needs. The mutex this crate used previously gave a stronger global
+//! serialization, but the public contract never required sequential
+//! consistency — it requires global FIFO (the enqueue-cursor order, no
+//! per-producer reordering), exact drop accounting, and a drain check
+//! that never fires early. The first two come from the queue; the last
+//! is the `SeqCst` accepted/delivered/dropped ledger on [`Shared`],
+//! which replaces the ordering the mutex used to provide for free.
+//!
+//! The ledger protocol: a producer counts its push in `accepted`
+//! *before* publishing it, and the consumer counts each pop in
+//! `delivered`; evictions count in `dropped`. Since an in-flight or
+//! published-but-unpopped value is always in `accepted` and not yet in
+//! `delivered + dropped`, "closed and `accepted == delivered + dropped`"
+//! holds exactly when the channel is closed and empty — never earlier.
+//!
+//! `len` degrades from the mutex's exact count to a concurrent
+//! snapshot (exact whenever the channel is quiescent).
+//!
 //! # Delivery order
 //!
-//! Cross-producer arrival order is the order under the internal lock (no
-//! per-producer reordering). Drop accounting is exact: accepted pushes =
-//! delivered + [`Mpsc::dropped`].
+//! Cross-producer arrival order is the enqueue-cursor arbitration order
+//! (no per-producer reordering). Drop accounting is exact: accepted
+//! pushes = delivered + [`Mpsc::dropped`]. Under producer contention an
+//! eviction may run against a stale full-snapshot and evict one value
+//! a consumer was about to take — it is still counted in
+//! [`Mpsc::dropped`], so the identity holds.
 //!
 //! # Testing
 //!
 //! The waker protocol follows the register + re-check contract of
-//! `pipe_async::waker`, and the mutexes swap to loom under `--cfg loom`
-//! (feature `loom`, forwarded to `pipe-async`). See `tests/`.
+//! `pipe_async::waker` (loom-swapped under the `loom` feature), and the
+//! queue itself is loom-modelled where it is defined, in ds-kit's
+//! `ds-mpmc` (`tests/loom_mpmc.rs`). See `tests/`.
 //!
 //! # Example
 //!
@@ -44,11 +74,6 @@ use std::sync::Arc;
 
 use pipe_async::waker::WakerSlot;
 
-#[cfg(not(loom))]
-type SharedMutex<T> = std::sync::Mutex<T>;
-#[cfg(loom)]
-type SharedMutex<T> = loom::sync::Mutex<T>;
-
 /// Why a push was refused.
 #[derive(Debug, PartialEq, Eq)]
 pub enum TrySendError<T> {
@@ -58,49 +83,70 @@ pub enum TrySendError<T> {
 
 /// Shared state behind the producer/consumer handles.
 struct Shared<T, const CAP: usize> {
-    ring: ds_ring::SpscRing<T, CAP>,
+    queue: ds_mpmc::MpmcQueue<T, CAP>,
     /// Wakes the parked consumer after a push.
     consumer_waker: WakerSlot,
     /// Set by [`Mpsc::close`]; `recv` returns `None` after drain.
     closed: AtomicBool,
+    /// Accepted (published) pushes, counted exactly. Bumped *before*
+    /// the publish: see [`Shared::is_drained`].
+    accepted: AtomicU64,
     /// Drop-oldest evictions, counted exactly.
     dropped: AtomicU64,
+    /// Values the consumer popped, counted exactly. Only the single
+    /// consumer writes it.
+    delivered: AtomicU64,
 }
 
 impl<T, const CAP: usize> Shared<T, CAP> {
-    fn push_drop_oldest(&mut self, value: T) {
-        // Accept, or reclaim the rejected value to run the eviction policy.
-        let Some(value) = self.ring.try_push(value) else {
-            return; // accepted
-        };
-        // Full: evict the oldest to make room, then retry once.
-        if self.ring.try_pop().is_some() {
-            self.dropped.fetch_add(1, Ordering::Relaxed);
-            if let Some(rejected) = self.ring.try_push(value) {
-                // Zero-capacity edge: nothing retained; the value is
-                // dropped and counted.
-                self.dropped.fetch_add(1, Ordering::Relaxed);
-                drop(rejected);
+    /// Accept one value with drop-oldest backpressure, counting the
+    /// acceptance before the publish (the drain ledger's ordering
+    /// rule) and every eviction exactly.
+    fn push_drop_oldest(&self, value: T) {
+        self.accepted.fetch_add(1, Ordering::SeqCst);
+        let mut value = value;
+        while let Some(rejected) = self.queue.try_push(value) {
+            // Full: evict the oldest to make room, then retry. A
+            // `None` here means a concurrent consumer drained below
+            // capacity between the failed push and the evict — retry
+            // the push untouched.
+            if self.queue.try_pop().is_some() {
+                self.dropped.fetch_add(1, Ordering::SeqCst);
             }
-        } else {
-            // Zero-capacity edge: no slot to evict; the value is dropped
-            // and counted.
-            self.dropped.fetch_add(1, Ordering::Relaxed);
-            drop(value);
+            value = rejected;
         }
     }
 
+    /// Pop one value and count the delivery.
+    fn pop_counted(&self) -> Option<T> {
+        let value = self.queue.try_pop()?;
+        self.delivered.fetch_add(1, Ordering::SeqCst);
+        Some(value)
+    }
+
+    /// Closed and drained: every accepted push has left the channel
+    /// (delivered or dropped).
+    ///
+    /// All four loads are `SeqCst` so the check sits in the same total
+    /// order as the producers' counter updates. The identity that makes
+    /// the check exact: `accepted` is counted before its publish, so an
+    /// in-flight or published-but-unpopped value keeps
+    /// `accepted > delivered + dropped` until it has left the channel —
+    /// this is the ordering the previous mutex-guarded implementation
+    /// got from holding the lock across check and push.
     fn is_drained(&self) -> bool {
-        self.closed.load(Ordering::Relaxed) && self.ring.is_empty()
+        let settled = self.delivered.load(Ordering::SeqCst) + self.dropped.load(Ordering::SeqCst);
+        self.closed.load(Ordering::SeqCst) && self.accepted.load(Ordering::SeqCst) == settled
     }
 }
 
 /// Arc-based bounded MPSC channel with drop-oldest backpressure.
 ///
-/// `CAP` must be at least 1; a zero-capacity channel drops every pushed
-/// value (documented degenerate behaviour, never panics).
+/// `CAP` must be a power of two, at least 2 (compile-time refusal by
+/// the backing [`ds_mpmc::MpmcQueue`], the same constraint this crate
+/// has always inherited from its ds-kit queue).
 pub struct Mpsc<T, const CAP: usize> {
-    inner: Arc<SharedMutex<Shared<T, CAP>>>,
+    inner: Arc<Shared<T, CAP>>,
 }
 
 impl<T, const CAP: usize> Default for Mpsc<T, CAP> {
@@ -114,12 +160,14 @@ impl<T, const CAP: usize> Mpsc<T, CAP> {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            inner: Arc::new(SharedMutex::new(Shared {
-                ring: ds_ring::SpscRing::new(),
+            inner: Arc::new(Shared {
+                queue: ds_mpmc::MpmcQueue::new(),
                 consumer_waker: WakerSlot::new(),
                 closed: AtomicBool::new(false),
+                accepted: AtomicU64::new(0),
                 dropped: AtomicU64::new(0),
-            })),
+                delivered: AtomicU64::new(0),
+            }),
         }
     }
 
@@ -139,15 +187,14 @@ impl<T, const CAP: usize> Mpsc<T, CAP> {
     /// Total drop-oldest evictions so far (exact accounting).
     #[must_use]
     pub fn dropped(&self) -> u64 {
-        self.inner
-            .lock()
-            .map_or(0, |g| g.dropped.load(Ordering::Relaxed))
+        self.inner.dropped.load(Ordering::Relaxed)
     }
 
-    /// Queue depth (values waiting for the consumer).
+    /// Queue depth (values waiting for the consumer); a concurrent
+    /// snapshot, exact while the channel is quiescent.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.inner.lock().map_or(0, |g| g.ring.len())
+        self.inner.queue.len()
     }
 
     /// True when the queue holds no values.
@@ -158,24 +205,20 @@ impl<T, const CAP: usize> Mpsc<T, CAP> {
 
     /// Close the channel: pushes fail and the consumer drains to `None`.
     pub fn close(&self) {
-        if let Ok(g) = self.inner.lock() {
-            g.closed.store(true, Ordering::Relaxed);
-            g.consumer_waker.wake();
-        }
+        self.inner.closed.store(true, Ordering::SeqCst);
+        self.inner.consumer_waker.wake();
     }
 
     /// True once [`Mpsc::close`] ran.
     #[must_use]
     pub fn is_closed(&self) -> bool {
-        self.inner
-            .lock()
-            .map_or(true, |g| g.closed.load(Ordering::Relaxed))
+        self.inner.closed.load(Ordering::Relaxed)
     }
 }
 
 /// The pushing half. `Clone + Send`: every enqueue site holds a handle.
 pub struct Producer<T, const CAP: usize> {
-    inner: Arc<SharedMutex<Shared<T, CAP>>>,
+    inner: Arc<Shared<T, CAP>>,
 }
 
 impl<T, const CAP: usize> Clone for Producer<T, CAP> {
@@ -196,56 +239,49 @@ impl<T, const CAP: usize> Producer<T, CAP> {
     /// [`TrySendError::Closed`] once [`Mpsc::close`] ran; the value is
     /// returned.
     pub fn try_send(&self, value: T) -> Result<(), TrySendError<T>> {
-        let Ok(mut guard) = self.inner.lock() else {
-            return Err(TrySendError::Closed(value));
-        };
-        if guard.closed.load(Ordering::Relaxed) {
+        // `SeqCst` keeps this check in the same total order as the
+        // consumer's ledger reads (`Shared::is_drained`): a push that
+        // passes here is accounted in `accepted` before its publish,
+        // so the drain check can never mistake it for settled state.
+        if self.inner.closed.load(Ordering::SeqCst) {
             return Err(TrySendError::Closed(value));
         }
-        guard.push_drop_oldest(value);
-        guard.consumer_waker.wake();
+        self.inner.push_drop_oldest(value);
+        self.inner.consumer_waker.wake();
         Ok(())
     }
 
     /// True once the channel is closed.
     #[must_use]
     pub fn is_closed(&self) -> bool {
-        self.inner
-            .lock()
-            .map_or(true, |g| g.closed.load(Ordering::Relaxed))
+        self.inner.closed.load(Ordering::Relaxed)
     }
 
     /// Total drop-oldest evictions so far (shared counter with
     /// [`Mpsc::dropped`]).
     #[must_use]
     pub fn dropped(&self) -> u64 {
-        self.inner
-            .lock()
-            .map_or(0, |g| g.dropped.load(Ordering::Relaxed))
+        self.inner.dropped.load(Ordering::Relaxed)
     }
 }
 
 /// The draining half. Not `Clone`: exactly one drain side.
 pub struct Consumer<T, const CAP: usize> {
-    inner: Arc<SharedMutex<Shared<T, CAP>>>,
+    inner: Arc<Shared<T, CAP>>,
 }
 
 impl<T, const CAP: usize> Consumer<T, CAP> {
     /// Pop immediately, if a value is queued.
     #[must_use]
     pub fn try_recv(&self) -> Option<T> {
-        let guard = self.inner.lock().ok()?;
-        guard.ring.try_pop()
+        self.inner.pop_counted()
     }
 
     /// True once closed AND drained (a subsequent [`Consumer::recv`]
     /// resolves to `None`).
     #[must_use]
     pub fn is_closed_and_empty(&self) -> bool {
-        match self.inner.lock() {
-            Ok(g) => g.is_drained(),
-            Err(_) => true,
-        }
+        self.inner.is_drained()
     }
 
     /// Await the next value. Resolves `None` after close + drain.
@@ -256,10 +292,11 @@ impl<T, const CAP: usize> Consumer<T, CAP> {
         }
     }
 
-    /// Queue depth (values waiting for this consumer).
+    /// Queue depth (values waiting for this consumer); a concurrent
+    /// snapshot, exact while the channel is quiescent.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.inner.lock().map_or(0, |g| g.ring.len())
+        self.inner.queue.len()
     }
 
     /// True when the queue holds no values.
@@ -272,15 +309,13 @@ impl<T, const CAP: usize> Consumer<T, CAP> {
     /// [`Mpsc::dropped`]).
     #[must_use]
     pub fn dropped(&self) -> u64 {
-        self.inner
-            .lock()
-            .map_or(0, |g| g.dropped.load(Ordering::Relaxed))
+        self.inner.dropped.load(Ordering::Relaxed)
     }
 }
 
 /// Future for [`Consumer::recv`].
 pub struct Recv<T, const CAP: usize> {
-    inner: Arc<SharedMutex<Shared<T, CAP>>>,
+    inner: Arc<Shared<T, CAP>>,
 }
 
 impl<T, const CAP: usize> std::future::Future for Recv<T, CAP>
@@ -293,22 +328,19 @@ where
         self: std::pin::Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<Option<T>> {
-        let Ok(guard) = self.inner.lock() else {
-            return std::task::Poll::Ready(None);
-        };
-        if let Some(v) = guard.ring.try_pop() {
+        if let Some(v) = self.inner.pop_counted() {
             return std::task::Poll::Ready(Some(v));
         }
-        if guard.is_drained() {
+        if self.inner.is_drained() {
             return std::task::Poll::Ready(None);
         }
-        guard.consumer_waker.register(cx.waker());
+        self.inner.consumer_waker.register(cx.waker());
         // Register + re-check closes the lost-wakeup race: the peer may
         // have pushed between the first attempt and the registration.
-        if let Some(v) = guard.ring.try_pop() {
+        if let Some(v) = self.inner.pop_counted() {
             return std::task::Poll::Ready(Some(v));
         }
-        if guard.is_drained() {
+        if self.inner.is_drained() {
             return std::task::Poll::Ready(None);
         }
         std::task::Poll::Pending

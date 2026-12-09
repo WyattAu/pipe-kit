@@ -28,6 +28,7 @@ indexing_slicing = "deny"
 
 [workspace.dependencies]
 ds-ring = "=0.2.0"
+ds-mpmc = "=0.2.0"
 loom = { version = "0.7", features = ["futures"] }
 proptest = "1.4"
 iai-callgrind = "0.14"
