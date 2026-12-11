@@ -1,0 +1,5 @@
+# Allocation budgets for pipe-mpmc hot paths (measurement standard MS-4,
+# audit 2026-12-09 wave 2). Format: name max_allocs=<n> max_live_bytes=<n>.
+# Measured on 2026-12-11: 1000 try_send/try_recv pairs on a preallocated
+# CAP=8 channel (construction allocates the ring; the round-trip must not).
+mpmc-roundtrip max_allocs=0 max_live_bytes=0
