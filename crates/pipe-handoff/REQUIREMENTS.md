@@ -61,3 +61,13 @@ that loom (ds-ring) and the property tests cover more convincingly
 than a Lean restatement of `try_push`/`try_pop` definitions. Claim a
 Lean tier only if a cross-crate theorem about stage-graph capacity
 composition (e.g. pipeline backpressure bounds) needs it.
+
+## Measurement tier
+
+| Crate | Tier | Why | MS items N/A |
+|---|---|---|---|
+| pipe-handoff | T2 | Handoff contract layer over the T3 ring; slow-side policy | MS-6 (no service or deployment to attach percentile budgets to), MS-7 (not distributed as a binary), MS-12 (no telemetry or sampling estimators) |
+
+All items not listed N/A apply at the T2 column of the measurement
+standard (MS-1 is this declaration; gating where the column marks G,
+advisory where it marks A).
