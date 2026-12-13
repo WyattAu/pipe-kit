@@ -31,5 +31,5 @@ ds-ring = "=0.2.1"
 ds-mpmc = "=0.2.1"
 loom = { version = "0.7", features = ["futures"] }
 proptest = "1.4"
-iai-callgrind = "0.14"
+iai-callgrind = "0.16"
 alloc-kit = "=0.1.0"

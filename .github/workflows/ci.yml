@@ -17,11 +17,15 @@ concurrency:
 
 jobs:
   quality:
-    uses: WyattAu/engineering-standards/.github/workflows/rust-kit.yml@6e0acc0537212dcccae9e94225f7ed700facb116
+    uses: WyattAu/engineering-standards/.github/workflows/rust-kit.yml@dbdb85612ced8f887d4a2b84ec8a5f98524a0c08
     with:
       tier: a
       all-features: true
       coverage-test-threads: "4"
+      # iai counters are pipe-kit's bench signal (iai-callgrind 0.16.1,
+      # matching the kit's pinned runner); bench-ingest stores the records.
+      iai: true
+      bench-ingest: true
   # Model-checking gate (A3): enforces the #[cfg(kani)] harnesses verified
   # locally per crates/*/REQUIREMENTS.md. The kani crate is not a normal
   # dependency — cfg(kani) code is invisible to the quality job above.

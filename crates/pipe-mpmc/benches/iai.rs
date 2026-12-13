@@ -3,7 +3,9 @@
 #![allow(missing_docs)]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use iai_callgrind::{black_box, library_benchmark, library_benchmark_group, main};
+use std::hint::black_box;
+
+use iai_callgrind::{library_benchmark, library_benchmark_group, main};
 use pipe_mpmc::Mpsc;
 use std::future::Future;
 use std::task::Poll;

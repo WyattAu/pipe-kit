@@ -14,6 +14,10 @@ ds-ring.workspace = true
 proptest.workspace = true
 iai-callgrind.workspace = true
 
+[[bench]]
+name = "iai"
+harness = false
+
 [lints]
 workspace = true
 
