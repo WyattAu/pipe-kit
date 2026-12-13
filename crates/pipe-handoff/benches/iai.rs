@@ -1,5 +1,9 @@
 //! Deterministic counter benchmarks (ADR-0022): iai gates regressions,
 //! criterion-style wall clock does not.
+//!
+//! Baseline (2026-12-13, iai-callgrind 0.16.1): yield offer/pop = 847 Ir,
+//! drop-oldest full ring = 1129 Ir. Soft gate: +10% Ir is a regression to
+//! review.
 #![allow(missing_docs)]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
