@@ -14,7 +14,6 @@ pipe-async = { path = "../pipe-async" }
 
 [dev-dependencies]
 iai-callgrind.workspace = true
-loom.workspace = true
 alloc-kit.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
 
@@ -29,3 +28,8 @@ workspace = true
 default = []
 # Model the waker/mutex interleavings under RUSTFLAGS="--cfg loom"
 loom = ["pipe-async/loom"]
+
+# loom does not build on wasm (its generator dependency); loom runs are
+# native-only.
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+loom.workspace = true
