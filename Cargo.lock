@@ -158,15 +158,15 @@ dependencies = [
 
 [[package]]
 name = "ds-mpmc"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "82d5d28605e8d3b3a6d1b5341c8faf224a36c83ad2bdbb922e7a5cdc7e28f7e9"
+checksum = "c22220f1b5c713bac8b8e79f0b242e30b85a07c7198315f9df4234d3245eef2e"
 
 [[package]]
 name = "ds-ring"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ff320246e19e07635f9e85da4df380bc07fda269cebb6b63e1c91cbb1165644"
+checksum = "e0106e13ce5e6a040e6aa39fe7a7f44a7073198b1f373a0cb499e3c9fefda71b"
 dependencies = [
  "loom",
 ]
