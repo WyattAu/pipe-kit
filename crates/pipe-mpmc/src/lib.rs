@@ -74,6 +74,23 @@ use std::sync::Arc;
 
 use pipe_async::waker::WakerSlot;
 
+/// Pads a value to a full cache line so independently written atomics
+/// never share one. `64` is the estate cacheline on `x86_64` and
+/// `aarch64` (CL-1). Local copy of the L0 `CachePadded<T>` shape because
+/// this crate has no metrics-kit dependency to import it from (CL-3);
+/// same shape as uring-kit's `Padded`.
+#[repr(align(64))]
+struct Padded<T>(T);
+
+impl<T> std::ops::Deref for Padded<T> {
+    type Target = T;
+
+    #[inline(always)]
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
 /// Why a push was refused.
 #[derive(Debug, PartialEq, Eq)]
 pub enum TrySendError<T> {
@@ -82,20 +99,29 @@ pub enum TrySendError<T> {
 }
 
 /// Shared state behind the producer/consumer handles.
+///
+/// The counters are each padded to their own cache line (CL-4). The
+/// load-bearing separations: `closed` (stored by [`Mpsc::close`] on any
+/// caller thread) from the hot counters; `delivered` (written by the
+/// single consumer) from `accepted`/`dropped` (written by every
+/// producer). `accepted` and `dropped` share their writer threads, so
+/// their own separation is not load-bearing (CL-9) and is kept only for
+/// a uniform per-field layout. Cost: 64 B per counter instead of 8 B,
+/// paid once per channel.
 struct Shared<T, const CAP: usize> {
     queue: ds_mpmc::MpmcQueue<T, CAP>,
     /// Wakes the parked consumer after a push.
     consumer_waker: WakerSlot,
     /// Set by [`Mpsc::close`]; `recv` returns `None` after drain.
-    closed: AtomicBool,
+    closed: Padded<AtomicBool>,
     /// Accepted (published) pushes, counted exactly. Bumped *before*
     /// the publish: see [`Shared::is_drained`].
-    accepted: AtomicU64,
+    accepted: Padded<AtomicU64>,
     /// Drop-oldest evictions, counted exactly.
-    dropped: AtomicU64,
+    dropped: Padded<AtomicU64>,
     /// Values the consumer popped, counted exactly. Only the single
     /// consumer writes it.
-    delivered: AtomicU64,
+    delivered: Padded<AtomicU64>,
 }
 
 impl<T, const CAP: usize> Shared<T, CAP> {
@@ -163,10 +189,10 @@ impl<T, const CAP: usize> Mpsc<T, CAP> {
             inner: Arc::new(Shared {
                 queue: ds_mpmc::MpmcQueue::new(),
                 consumer_waker: WakerSlot::new(),
-                closed: AtomicBool::new(false),
-                accepted: AtomicU64::new(0),
-                dropped: AtomicU64::new(0),
-                delivered: AtomicU64::new(0),
+                closed: Padded(AtomicBool::new(false)),
+                accepted: Padded(AtomicU64::new(0)),
+                dropped: Padded(AtomicU64::new(0)),
+                delivered: Padded(AtomicU64::new(0)),
             }),
         }
     }
@@ -344,5 +370,18 @@ where
             return std::task::Poll::Ready(None);
         }
         std::task::Poll::Pending
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::Padded;
+
+    /// CL-10: a padded cell spans at least one full estate cacheline.
+    #[test]
+    fn padded_cell_is_a_cacheline() {
+        assert!(std::mem::size_of::<Padded<u64>>() >= 64);
     }
 }
