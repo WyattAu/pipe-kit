@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   quality:
-    uses: WyattAu/engineering-standards/.github/workflows/rust-kit.yml@dbdb85612ced8f887d4a2b84ec8a5f98524a0c08
+    uses: WyattAu/engineering-standards/.github/workflows/rust-kit.yml@57ab2e4bfd9d
     with:
       tier: a
       all-features: true
@@ -26,6 +26,13 @@ jobs:
       # matching the kit's pinned runner); bench-ingest stores the records.
       iai: true
       bench-ingest: true
+      loom: true
+      # Loom target selection, one cargo test per line (rust-kit loom-args).
+      # pipe-async gates loom behind the `loom` feature ([[test]]
+      # required-features); pin bumped dbdb856 -> 57ab2e4bfd9d for the loom
+      # input (same pin ds-kit runs).
+      loom-args: |
+        -p pipe-async --features loom --test loom_channel
   # Model-checking gate (A3): enforces the #[cfg(kani)] harnesses verified
   # locally per crates/*/REQUIREMENTS.md. The kani crate is not a normal
   # dependency — cfg(kani) code is invisible to the quality job above.
