@@ -85,7 +85,7 @@ struct Padded<T>(T);
 impl<T> std::ops::Deref for Padded<T> {
     type Target = T;
 
-    #[inline(always)]
+    #[inline]
     fn deref(&self) -> &T {
         &self.0
     }
