@@ -374,7 +374,7 @@ checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
 
 [[package]]
 name = "pipe-async"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ds-ring",
  "iai-callgrind",
@@ -384,7 +384,7 @@ dependencies = [
 
 [[package]]
 name = "pipe-handoff"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ds-ring",
  "iai-callgrind",
@@ -393,7 +393,7 @@ dependencies = [
 
 [[package]]
 name = "pipe-mpmc"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "alloc-kit",
  "ds-mpmc",

@@ -10,7 +10,7 @@ tier = "L2"
 
 [dependencies]
 ds-mpmc.workspace = true
-pipe-async = { path = "../pipe-async" }
+pipe-async = { path = "../pipe-async", version = "0.1.1" }
 
 [dev-dependencies]
 iai-callgrind.workspace = true
